@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NEXUS · 技术手记</title>
+<meta name="description" content="NEXUS 技术手记 —— 关于系统设计、前端工程与开发者工具的个人博客。" />
+<meta name="theme-color" content="#05060a" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2305060a'/%3E%3Cpath d='M28 74V26l44 48V26' stroke='%2322d3ee' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --bg:#05060a;
+    --bg-2:#080b14;
+    --surface:rgba(255,255,255,.028);
+    --surface-2:rgba(255,255,255,.05);
+    --line:rgba(255,255,255,.085);
+    --line-2:rgba(255,255,255,.16);
+    --text:#e7edf7;
+    --muted:#8b98ad;
+    --dim:#5b6679;
+    --cyan:#22d3ee;
+    --violet:#a855f7;
+    --magenta:#e879f9;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --ease:cubic-bezier(.22,1,.36,1);
+  }
+
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    line-height:1.65;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  ::selection{background:rgba(34,211,238,.28);color:#fff}
+
+  /* ---------- 背景层 ---------- */
+  .bg-layer{position:fixed;inset:0;z-index:0;pointer-events:none}
+
+  .bg-aurora{
+    position:absolute;inset:-20%;
+    background:
+      radial-gradient(46% 40% at 16% 8%, rgba(34,211,238,.16), transparent 62%),
+      radial-gradient(42% 38% at 84% 14%, rgba(168,85,247,.16), transparent 64%),
+      radial-gradient(56% 46% at 50% 104%, rgba(99,102,241,.14), transparent 66%);
+    filter:blur(24px);
+    animation:drift 26s var(--ease) infinite alternate;
+  }
+  @keyframes drift{
+    0%{transform:translate3d(0,0,0) scale(1)}
+    50%{transform:translate3d(2%,-1.5%,0) scale(1.06)}
+    100%{transform:translate3d(-2%,1.5%,0) scale(1.02)}
+  }
+
+  .bg-grid{
+    position:absolute;inset:0;
+    background-image:
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size:64px 64px;
+    mask-image:radial-gradient(ellipse 78% 62% at 50% 34%, #000 12%, transparent 78%);
+    -webkit-mask-image:radial-gradient(ellipse 78% 62% at 50% 34%, #000 12%, transparent 78%);
+  }
+
+  .bg-scan{
+    position:absolute;inset:0;
+    background:repeating-linear-gradient(180deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px);
+    opacity:.5;
+  }
+
+  #stars{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.85}
+
+  .cursor-glow{
+    position:fixed;top:0;left:0;width:520px;height:520px;z-index:1;
+    margin:-260px 0 0 -260px;border-radius:50%;
+    background:radial-gradient(circle, rgba(34,211,238,.10), rgba(168,85,247,.06) 42%, transparent 66%);
+    pointer-events:none;transform:translate3d(-999px,-999px,0);
+    transition:opacity .4s ease;will-change:transform;
+  }
+
+  .noise{
+    position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.035;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- 导航 ---------- */
+  header{
+    position:fixed;top:0;left:0;right:0;z-index:50;
+    transition:background .4s ease, border-color .4s ease, backdrop-filter .4s ease;
+    border-bottom:1px solid transparent;
+  }
+  header.scrolled{
+    background:rgba(5,6,10,.72);
+    backdrop-filter:blur(16px) saturate(150%);
+    -webkit-backdrop-filter:blur(16px) saturate(150%);
+    border-bottom-color:var(--line);
+  }
+  .nav{
+    max-width:1180px;margin:0 auto;padding:0 28px;height:68px;
+    display:flex;align-items:center;justify-content:space-between;gap:20px;
+  }
+  .brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--text)}
+  .brand-mark{
+    width:32px;height:32px;border-radius:9px;display:grid;place-items:center;
+    background:linear-gradient(140deg, rgba(34,211,238,.2), rgba(168,85,247,.2));
+    border:1px solid rgba(34,211,238,.32);
+    box-shadow:0 0 18px rgba(34,211,238,.14) inset;
+    font-family:var(--mono);font-size:15px;font-weight:700;color:#bff5ff;
+  }
+  .brand-name{font-family:var(--mono);font-size:14px;letter-spacing:.24em;font-weight:600}
+  .brand-name span{color:var(--dim);letter-spacing:.1em}
+
+  .nav-links{display:flex;align-items:center;gap:6px}
+  .nav-links a{
+    color:var(--muted);text-decoration:none;font-size:13.5px;
+    padding:8px 13px;border-radius:8px;transition:color .25s, background .25s;
+    font-family:var(--mono);letter-spacing:.02em;
+  }
+  .nav-links a:hover{color:var(--text);background:var(--surface-2)}
+  .nav-cta{
+    color:#04121a !important;background:linear-gradient(120deg,#67e8f9,#22d3ee);
+    font-weight:600;padding:8px 16px !important;
+    box-shadow:0 0 22px rgba(34,211,238,.28);
+  }
+  .nav-cta:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .nav-cta{transition:transform .25s var(--ease), filter .25s}
+
+  /* ---------- 主体 ---------- */
+  main{position:relative;z-index:10}
+
+  .hero{
+    max-width:1180px;margin:0 auto;padding:170px 28px 90px;
+    min-height:100svh;display:flex;flex-direction:column;justify-content:center;
+  }
+
+  .status{
+    display:inline-flex;align-items:center;gap:9px;align-self:flex-start;
+    padding:7px 14px;border-radius:100px;
+    border:1px solid rgba(34,211,238,.24);background:rgba(34,211,238,.06);
+    font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;color:#a5f3fc;
+    text-transform:uppercase;
+  }
+  .dot{
+    width:6px;height:6px;border-radius:50%;background:#34d399;
+    box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:pulse 2.4s infinite;
+  }
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)}
+    70%{box-shadow:0 0 0 9px rgba(52,211,153,0)}
+    100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}
+  }
+
+  h1{
+    margin:26px 0 0;
+    font-size:clamp(2.7rem,7.6vw,5.9rem);
+    line-height:.98;font-weight:800;letter-spacing:-.035em;
+    background:linear-gradient(102deg,#ffffff 8%,#a5f3fc 38%,#c084fc 66%,#ffffff 92%);
+    background-size:220% 100%;
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:sheen 9s linear infinite;
+  }
+  @keyframes sheen{to{background-position:220% 0}}
+
+  .hero-sub{
+    margin-top:8px;font-family:var(--mono);font-size:clamp(.82rem,2.4vw,1.02rem);
+    letter-spacing:.3em;color:var(--dim);text-transform:uppercase;
+  }
+
+  .typed-wrap{
+    margin-top:22px;font-size:clamp(1rem,2.6vw,1.22rem);color:var(--muted);
+    display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
+  }
+  .typed{color:var(--cyan);font-family:var(--mono);border-right:2px solid var(--cyan);padding-right:3px}
+  .typed.blink{border-color:transparent}
+
+  .hero-desc{
+    margin-top:18px;max-width:620px;color:var(--muted);font-size:15.5px;line-height:1.8;
+  }
+  .hero-desc b{color:#dbe6f5;font-weight:600}
+
+  .actions{display:flex;gap:14px;margin-top:38px;flex-wrap:wrap}
+  .btn{
+    display:inline-flex;align-items:center;gap:9px;
+    padding:13px 24px;border-radius:11px;text-decoration:none;
+    font-size:14.5px;font-weight:600;letter-spacing:.01em;
+    transition:transform .3s var(--ease), box-shadow .3s, border-color .3s, background .3s;
+    border:1px solid transparent;
+  }
+  .btn-primary{
+    color:#04121a;background:linear-gradient(120deg,#67e8f9,#22d3ee 55%,#38bdf8);
+    box-shadow:0 8px 30px -8px rgba(34,211,238,.55);
+  }
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 14px 40px -10px rgba(34,211,238,.7)}
+  .btn-ghost{
+    color:var(--text);border-color:var(--line-2);background:var(--surface);
+    backdrop-filter:blur(6px);
+  }
+  .btn-ghost:hover{transform:translateY(-2px);border-color:rgba(168,85,247,.5);background:rgba(168,85,247,.09)}
+
+  .stats{
+    display:flex;gap:44px;margin-top:64px;padding-top:30px;
+    border-top:1px solid var(--line);flex-wrap:wrap;
+  }
+  .stat-k{
+    font-family:var(--mono);font-size:clamp(1.5rem,3.4vw,2.1rem);
+    font-weight:600;color:#fff;letter-spacing:-.02em;line-height:1;
+  }
+  .stat-k em{color:var(--cyan);font-style:normal}
+  .stat-v{margin-top:8px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+
+  /* ---------- 文章区 ---------- */
+  .section{max-width:1180px;margin:0 auto;padding:40px 28px 110px}
+  .sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:34px}
+  .sec-idx{font-family:var(--mono);font-size:11.5px;letter-spacing:.2em;color:var(--cyan);margin-bottom:10px}
+  .sec-title{font-size:clamp(1.7rem,4vw,2.5rem);font-weight:700;letter-spacing:-.03em;line-height:1.1}
+  .sec-desc{color:var(--muted);font-size:14px;margin-top:9px;max-width:460px}
+
+  .filters{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{
+    font-family:var(--mono);font-size:12px;letter-spacing:.04em;
+    padding:7px 14px;border-radius:100px;cursor:pointer;
+    color:var(--muted);background:transparent;border:1px solid var(--line);
+    transition:all .25s ease;
+  }
+  .chip:hover{color:var(--text);border-color:var(--line-2)}
+  .chip.active{
+    color:#04121a;background:linear-gradient(120deg,#a5f3fc,#22d3ee);
+    border-color:transparent;font-weight:600;
+  }
+
+  .posts{display:grid;gap:16px}
+
+  .post{
+    position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:26px;align-items:center;
+    padding:26px 30px;border-radius:16px;
+    background:linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012));
+    border:1px solid var(--line);
+    cursor:pointer;overflow:hidden;
+    transition:transform .4s var(--ease), border-color .4s, background .4s, box-shadow .4s;
+  }
+  .post::before{
+    content:"";position:absolute;left:0;top:0;bottom:0;width:2px;
+    background:linear-gradient(180deg,var(--cyan),var(--violet));
+    opacity:0;transition:opacity .4s;
+  }
+  .post::after{
+    content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;
+    background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%), rgba(34,211,238,.09), transparent 62%);
+    opacity:0;transition:opacity .4s;
+  }
+  .post:hover{transform:translateY(-3px);border-color:rgba(34,211,238,.34);box-shadow:0 18px 44px -22px rgba(34,211,238,.42)}
+  .post:hover::before,.post:hover::after{opacity:1}
+  .post.hide{display:none}
+
+  .post-num{
+    font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.1em;
+    align-self:start;padding-top:4px;min-width:34px;
+  }
+  .post-body{min-width:0}
+  .post-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}
+  .tag{
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;
+    padding:3px 9px;border-radius:5px;color:#c4b5fd;
+    background:rgba(168,85,247,.12);border:1px solid rgba(168,85,247,.22);
+  }
+  .date{font-family:var(--mono);font-size:11.5px;color:var(--dim);letter-spacing:.06em}
+  .post-title{
+    font-size:clamp(1.05rem,2.3vw,1.32rem);font-weight:650;letter-spacing:-.015em;
+    color:#f2f7ff;margin-bottom:7px;transition:color .3s;
+  }
+  .post:hover .post-title{color:#a5f3fc}
+  .post-excerpt{color:var(--muted);font-size:14px;line-height:1.7;max-width:660px}
+  .arrow{
+    width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+    border:1px solid var(--line);color:var(--muted);flex:none;
+    transition:all .35s var(--ease);
+  }
+  .post:hover .arrow{border-color:var(--cyan);color:var(--cyan);transform:translateX(3px);box-shadow:0 0 20px rgba(34,211,238,.28)}
+
+  .empty{color:var(--dim);font-family:var(--mono);font-size:13px;padding:40px 0;display:none}
+
+  /* ---------- 页脚 ---------- */
+  footer{
+    position:relative;z-index:10;border-top:1px solid var(--line);
+    max-width:1180px;margin:0 auto;padding:44px 28px 56px;
+    display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;
+  }
+  .foot-l{font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.06em;line-height:2}
+  .foot-l b{color:var(--muted);font-weight:500}
+  .foot-r{display:flex;gap:18px}
+  .foot-r a{
+    font-family:var(--mono);font-size:12px;color:var(--dim);text-decoration:none;
+    letter-spacing:.08em;transition:color .25s;
+  }
+  .foot-r a:hover{color:var(--cyan)}
+
+  /* ---------- 阅读器 ---------- */
+  .reader{
+    position:fixed;inset:0;z-index:100;display:none;
+    background:rgba(3,4,8,.78);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    padding:0;
+  }
+  .reader.open{display:flex;align-items:flex-start;justify-content:center;animation:fadeIn .3s ease}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+
+  .reader-panel{
+    position:relative;width:min(780px,100%);height:100%;overflow-y:auto;
+    background:linear-gradient(180deg,#0a0d17,#080a12);
+    border-left:1px solid var(--line);border-right:1px solid var(--line);
+    animation:slideUp .45s var(--ease);
+    scrollbar-width:thin;scrollbar-color:#243044 transparent;
+  }
+  .reader-panel::-webkit-scrollbar{width:8px}
+  .reader-panel::-webkit-scrollbar-thumb{background:#243044;border-radius:4px}
+  @keyframes slideUp{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+
+  .reader-bar{
+    position:sticky;top:0;z-index:2;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 30px;background:rgba(8,10,18,.86);
+    backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
+  }
+  .reader-bar .lab{font-family:var(--mono);font-size:11px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+  .close-btn{
+    width:34px;height:34px;border-radius:9px;display:grid;place-items:center;cursor:pointer;
+    background:var(--surface-2);border:1px solid var(--line);color:var(--muted);
+    transition:all .25s;font-size:16px;line-height:1;
+  }
+  .close-btn:hover{color:#fff;border-color:rgba(232,121,249,.5);background:rgba(232,121,249,.12)}
+
+  .reader-body{padding:44px 30px 80px}
+  .reader-body h1{
+    font-size:clamp(1.6rem,4.6vw,2.3rem);line-height:1.25;letter-spacing:-.025em;
+    background:none;color:#fff;animation:none;margin:0 0 14px;
+  }
+  .reader-meta{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:32px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  .prose{color:#b9c5d6;font-size:15.5px;line-height:1.92}
+  .prose h2{
+    font-size:1.24rem;color:#fff;font-weight:650;letter-spacing:-.012em;
+    margin:38px 0 14px;padding-left:14px;position:relative;
+  }
+  .prose h2::before{
+    content:"";position:absolute;left:0;top:.28em;bottom:.28em;width:2px;border-radius:2px;
+    background:linear-gradient(180deg,var(--cyan),var(--violet));
+  }
+  .prose p{margin-bottom:16px}
+  .prose strong{color:#e9f2ff;font-weight:600}
+  .prose code{
+    font-family:var(--mono);font-size:.88em;color:#a5f3fc;
+    background:rgba(34,211,238,.09);border:1px solid rgba(34,211,238,.16);
+    padding:2px 6px;border-radius:5px;
+  }
+  .prose pre{
+    background:#070a11;border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;overflow-x:auto;margin:20px 0;
+  }
+  .prose pre code{background:none;border:none;padding:0;color:#c9d6e8;font-size:13px;line-height:1.75}
+  .prose ul{margin:0 0 16px 20px}
+  .prose li{margin-bottom:8px}
+  .prose blockquote{
+    border-left:2px solid rgba(168,85,247,.55);background:rgba(168,85,247,.06);
+    padding:14px 20px;border-radius:0 10px 10px 0;margin:22px 0;color:#cbb6f5;font-size:14.5px;
+  }
+  .prose table{width:100%;border-collapse:collapse;margin:20px 0;font-size:14px}
+  .prose th,.prose td{border:1px solid var(--line);padding:10px 14px;text-align:left}
+  .prose th{background:var(--surface-2);color:#e4edfa;font-weight:600;font-family:var(--mono);font-size:12px;letter-spacing:.04em}
+
+  /* ---------- 动效 ---------- */
+  .reveal{opacity:0;transform:translateY(26px);transition:opacity .8s var(--ease), transform .8s var(--ease)}
+  .reveal.in{opacity:1;transform:none}
+
+  @media (max-width:760px){
+    .hero{padding:132px 20px 70px}
+    .section{padding:20px 20px 80px}
+    .nav{padding:0 20px;height:62px}
+    .nav-links a:not(.nav-cta){display:none}
+    .post{grid-template-columns:1fr;gap:14px;padding:22px}
+    .post-num{display:none}
+    .arrow{display:none}
+    .stats{gap:28px;margin-top:46px}
+    .reader-panel{border:none}
+    .reader-body{padding:30px 20px 70px}
+    footer{padding:36px 20px 48px}
+    h1{font-size:clamp(2.3rem,11vw,3.4rem)}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-layer">
+  <div class="bg-aurora"></div>
+  <div class="bg-grid"></div>
+  <div class="bg-scan"></div>
+</div>
+<canvas id="stars"></canvas>
+<div class="cursor-glow" id="glow"></div>
+<div class="noise"></div>
+
+<header id="header">
+  <nav class="nav">
+    <a href="#top" class="brand">
+      <span class="brand-mark">N</span>
+      <span class="brand-name">NEXUS<span>.DEV</span></span>
+    </a>
+    <div class="nav-links">
+      <a href="#top">首页</a>
+      <a href="#posts">文章</a>
+      <a href="#" id="ghLink" target="_blank" rel="noopener">GitHub</a>
+      <a href="#posts" class="nav-cta">开始阅读</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" id="top">
+    <div class="status reveal"><span class="dot"></span>系统在线 · 持续输出中</div>
+
+    <h1 class="reveal">NEXUS<br />技术手记</h1>
+    <div class="hero-sub reveal">SYSTEM DESIGN / FRONTEND / TOOLING</div>
+
+    <p class="typed-wrap reveal">
+      我在这里记录
+      <span class="typed" id="typed"></span>
+    </p>
+
+    <p class="hero-desc reveal">
+      一个用来沉淀思考的地方——把踩过的坑、拆过的系统、写过的轮子，整理成
+      <b>可以复用的知识资产</b>。不追热点，只记录真正想明白的东西。
+    </p>
+
+    <div class="actions reveal">
+      <a href="#posts" class="btn btn-primary">
+        浏览文章
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+      <a href="#" id="ghBtn" target="_blank" rel="noopener" class="btn btn-ghost">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.55v-1.94c-3.2.7-3.88-1.54-3.88-1.54-.53-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.04 1.79 2.73 1.27 3.4.97.1-.75.4-1.27.73-1.56-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .96-.3 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.48 3.14-1.18 3.14-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.41.35.78 1.05.78 2.12v3.14c0 .3.2.66.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5z"/></svg>
+        GitHub 主页
+      </a>
+    </div>
+
+    <div class="stats reveal">
+      <div>
+        <div class="stat-k" data-count="4">0</div>
+        <div class="stat-v">已发布文章</div>
+      </div>
+      <div>
+        <div class="stat-k" data-count="6">0</div>
+        <div class="stat-v">技术主题</div>
+      </div>
+      <div>
+        <div class="stat-k">99<em>+</em></div>
+        <div class="stat-v">Pages 性能分</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="posts">
+    <div class="sec-head">
+      <div class="reveal">
+        <div class="sec-idx">// 01 — ARTICLES</div>
+        <h2 class="sec-title">最新文章</h2>
+        <p class="sec-desc">按时间倒序。点击任意一篇可直接在当前页展开阅读。</p>
+      </div>
+      <div class="filters reveal" id="filters"></div>
+    </div>
+    <div class="posts" id="postList"></div>
+    <div class="empty" id="empty">// 该分类下暂无文章</div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot-l">
+    © <span id="year"></span> <b>NEXUS · 技术手记</b><br />
+    由 HTML / CSS / 原生 JS 手写 · 托管于 GitHub Pages
+  </div>
+  <div class="foot-r">
+    <a href="#top">回到顶部 ↑</a>
+    <a href="#" id="ghFoot" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</footer>
+
+<div class="reader" id="reader" role="dialog" aria-modal="true" aria-label="文章阅读">
+  <div class="reader-panel">
+    <div class="reader-bar">
+      <span class="lab">READING MODE</span>
+      <button class="close-btn" id="closeReader" aria-label="关闭">✕</button>
+    </div>
+    <div class="reader-body" id="readerBody"></div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   配置区 —— 想改名字 / 链接 / 文章，只改这里
+   ============================================================ */
+const CONFIG = {
+  github: "https://github.com/",   // 部署后自动填成你的主页
+  author: "NEXUS"
+};
+
+const POSTS = [
+  {
+    id: 1,
+    tag: "系统设计",
+    date: "2026 / 11 / 28",
+    read: "8 min",
+    title: "为什么你的缓存总是先过期：从缓存雪崩到请求合并",
+    excerpt: "缓存击穿听起来像是配置问题，本质是流量在时间维度上的对齐。记录一次把 P99 从 1800ms 压到 90ms 的完整排查过程与三个反直觉结论。",
+    body: `
+      <h2>问题从一条告警开始</h2>
+      <p>那是一个平平无奇的周二下午，监控面板上 <code>P99</code> 突然从 120ms 跳到 1800ms，持续了整整四十秒后自己恢复。没有发布，没有流量突增，唯一的异常是 QPS 曲线出现了一个几乎垂直的尖峰。</p>
+      <p>我们把这种"短暂、剧烈、自愈"的抖动称为<strong>抽搐型故障</strong>。它最麻烦的地方在于：等你打开 dashboard，它已经消失了。</p>
+      <h2>三个反直觉的结论</h2>
+      <h2>1. 缓存不是"过期"了，是"同时"过期了</h2>
+      <p>批量预热任务给 2000 个 key 设置了相同的 TTL。它们在同一秒内集体失效，而失效瞬间的穿透流量正好打在数据库最脆弱的地方。</p>
+      <blockquote>结论：TTL 必须加随机抖动。哪怕只有 5% 的抖动，也能把一次雪崩摊平成两百次小浪。</blockquote>
+      <h2>2. 请求合并不该放在最外层</h2>
+      <p>最初我们在网关层做 singleflight，效果很差——因为网关有 12 个实例，每个实例各自合并，等于把合并比例稀释了 12 倍。把它下沉到共享存储层之后，命中率立刻从 34% 提升到 91%。</p>
+      <pre><code>// 伪代码：共享层 singleflight
+const inflight = new Map();
+
+async function read(key) {
+  if (inflight.has(key)) return inflight.get(key);
+  const p = loader(key).finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}</code></pre>
+      <h2>3. 限流要限"慢请求"而不是"全部请求"</h2>
+      <p>均匀限流会误伤 90% 的健康请求，而真正压垮数据库的是那 3% 的慢查询。按耗时做分级限流后，我们甚至可以在流量翻倍时保持稳定。</p>
+      <h2>最终结果</h2>
+      <table>
+        <thead><tr><th>指标</th><th>优化前</th><th>优化后</th></tr></thead>
+        <tbody>
+          <tr><td>P99 延迟</td><td>1800 ms</td><td>90 ms</td></tr>
+          <tr><td>缓存命中率</td><td>61%</td><td>98.4%</td></tr>
+          <tr><td>DB QPS 峰值</td><td>14k</td><td>3.2k</td></tr>
+        </tbody>
+      </table>
+      <p>这套方案后来被固化成了标准库，新服务接入只需要一行配置。</p>
+    `
+  },
+  {
+    id: 2,
+    tag: "前端工程",
+    date: "2026 / 11 / 12",
+    read: "6 min",
+    title: "零依赖也能做出高级动效：CSS 与原生 API 的三个层次",
+    excerpt: "不用 GSAP，不用 Framer Motion。只要理解浏览器给的三层能力——合成器、观察者、调度器，动效的质感完全可以自己造。",
+    body: `
+      <h2>为什么我选择不装动画库</h2>
+      <p>一个动画库动辄 40KB+，而绝大多数项目真正需要的只是"淡入、位移、跟随鼠标"这三件事。更关键的是：引入库之后，你会默认把性能交给它，而不是理解浏览器。</p>
+      <h2>层次一：只动 transform 和 opacity</h2>
+      <p>这两个属性走合成器线程，不触发重排重绘。只要坚持这条红线，60fps 几乎是白送的。</p>
+      <pre><code>.card {
+  transition: transform .4s cubic-bezier(.22,1,.36,1);
+  will-change: transform;
+}
+.card:hover { transform: translateY(-3px); }</code></pre>
+      <h2>层次二：IntersectionObserver 做入场</h2>
+      <p>比监听 scroll 事件优雅得多——它由浏览器内部调度，滚动时不会有 JS 阻塞。</p>
+      <pre><code>const io = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      e.target.classList.add('in');
+      io.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.15, rootMargin: '0px 0px -60px 0px' });
+
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));</code></pre>
+      <h2>层次三：把鼠标位置变成 CSS 变量</h2>
+      <p>这是"卡片上有光跟着鼠标走"这类效果的核心。不要直接改背景，而是写入两个自定义属性，让 CSS 去渲染。</p>
+      <pre><code>el.addEventListener('pointermove', (e) => {
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  el.style.setProperty('--my', (e.clientY - r.top) + 'px');
+});</code></pre>
+      <blockquote>记住一条：JS 负责算，CSS 负责画。混在一起做就会卡。</blockquote>
+      <h2>最后别忘了这类用户</h2>
+      <p>用 <code>prefers-reduced-motion</code> 包一层降级，是专业度的分水岭，也是无障碍的基本礼貌。</p>
+    `
+  },
+  {
+    id: 3,
+    tag: "工具链",
+    date: "2026 / 10 / 30",
+    read: "5 min",
+    title: "把重复劳动清零：我的本地自动化脚本清单",
+    excerpt: "每天被重复操作偷走的时间，比想象中的多得多。分享 7 个不到 20 行、却每天都在救命的脚本。",
+    body: `
+      <h2>判据：一个月会用超过 30 次</h2>
+      <p>我给自己定了条规矩：任何操作如果一个月要做 30 次以上，就必须脚本化。不是因为它慢，而是因为它<strong>占用了工作记忆</strong>。</p>
+      <h2>1. 一键起干净分支</h2>
+      <pre><code>git switch main &amp;&amp; git pull --rebase &amp;&amp; git switch -c "feat/$(date +%m%d)-$1"</code></pre>
+      <h2>2. 目录按最近修改快速跳转</h2>
+      <p>比 <code>cd</code> 加 Tab 补全快一个数量级，尤其适合项目多的机器。</p>
+      <h2>3. 截图自动压缩 + 重命名</h2>
+      <p>写作最烦的就是插图。现在拖进目录即自动转 webp、按日期命名，体积平均降 78%。</p>
+      <h2>为什么不用现成的全家桶</h2>
+      <p>我试过几个"开发者效率套件"，最后都卸了。原因是：别人的抽象层你不知道边界在哪，出问题时要调试两层。自己写的 20 行，坏了看一眼就懂。</p>
+      <blockquote>自动化的价值不在于快，而在于让大脑不必记住流程。</blockquote>
+    `
+  },
+  {
+    id: 4,
+    tag: "系统设计",
+    date: "2026 / 10 / 09",
+    read: "7 min",
+    title: "别急着上微服务：一个单体拆分的决策树",
+    excerpt: "微服务不是架构升级，是组织成本的重新分配。给出五个判断信号，以及三种更便宜的第一步。",
+    body: `
+      <h2>先问一个残酷的问题</h2>
+      <p>你想拆微服务，是因为"技术债太多"，还是因为"团队里有人想学 Kubernetes"？如果是后者，请诚实地停下来。</p>
+      <h2>五个真正的拆分信号</h2>
+      <ul>
+        <li><strong>独立伸缩需求</strong>：某模块的负载是其他的 50 倍以上</li>
+        <li><strong>故障隔离</strong>：一个模块崩溃不能拖垮全局</li>
+        <li><strong>发布节奏冲突</strong>：两个团队互相等待上线窗口</li>
+        <li><strong>技术栈异构</strong>：某场景确实需要不同的运行时</li>
+        <li><strong>合规边界</strong>：数据必须物理隔离</li>
+      </ul>
+      <p>如果五个里命中不到两个，拆分大概率是负收益。</p>
+      <h2>更便宜的三种第一步</h2>
+      <p>模块化单体（Modular Monolith）、按模块拆库、独立部署但共享进程——这三条路能拿到 70% 的收益，成本只有 20%。</p>
+      <blockquote>架构的目标不是"先进"，是"让改动成本随时间下降"。</blockquote>
+    `
+  }
+];
+
+/* ============================================================
+   交互
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* --- 年份 --- */
+$('#year').textContent = new Date().getFullYear();
+
+/* --- GitHub 链接 --- */
+(function bindGitHub(){
+  const user = (location.hostname.endsWith('github.io'))
+    ? location.hostname.replace('.github.io', '')
+    : null;
+  const url = user ? `https://github.com/${user}` : CONFIG.github;
+  ['ghLink', 'ghBtn', 'ghFoot'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.href = url;
+  });
+})();
+
+/* --- 导航滚动态 --- */
+const headerEl = $('#header');
+const onScroll = () => headerEl.classList.toggle('scrolled', window.scrollY > 24);
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+
+/* --- 打字机 --- */
+(function typer(){
+  const words = ['踩过的坑', '拆过的系统', '写过的轮子', '想明白的事'];
+  const el = $('#typed');
+  if (!el) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = words[0];
+    return;
+  }
+  let w = 0, i = 0, del = false;
+  (function tick(){
+    const cur = words[w];
+    el.textContent = cur.slice(0, i);
+    if (!del && i < cur.length) { i++; setTimeout(tick, 95); }
+    else if (!del && i === cur.length) { del = true; el.classList.add('blink'); setTimeout(tick, 1600); }
+    else if (del && i > 0) { i--; setTimeout(tick, 42); }
+    else { del = false; w = (w + 1) % words.length; el.classList.remove('blink'); setTimeout(tick, 320); }
+  })();
+})();
+
+/* --- 数字滚动 --- */
+(function counters(){
+  const els = $$('[data-count]');
+  const io = new IntersectionObserver((es) => {
+    es.forEach(e => {
+      if (!e.isIntersecting) return;
+      const el = e.target, target = +el.dataset.count;
+      let n = 0;
+      const step = Math.max(1, Math.round(target / 22));
+      const t = setInterval(() => {
+        n += step;
+        if (n >= target) { n = target; clearInterval(t); }
+        el.textContent = String(n).padStart(2, '0');
+      }, 34);
+      io.unobserve(el);
+    });
+  }, { threshold: 0.6 });
+  els.forEach(e => io.observe(e));
+})();
+
+/* --- 鼠标光晕 --- */
+(function glow(){
+  const g = $('#glow');
+  if (!g || window.matchMedia('(pointer: coarse)').matches) return;
+  let x = -999, y = -999, cx = -999, cy = -999;
+  window.addEventListener('pointermove', (e) => { x = e.clientX; y = e.clientY; }, { passive: true });
+  (function raf(){
+    cx += (x - cx) * 0.12;
+    cy += (y - cy) * 0.12;
+    g.style.transform = `translate3d(${cx}px,${cy}px,0)`;
+    requestAnimationFrame(raf);
+  })();
+})();
+
+/* --- 星空 / 粒子 --- */
+(function starfield(){
+  const cv = $('#stars');
+  if (!cv) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ctx = cv.getContext('2d');
+  let W, H, dpr, pts = [];
+
+  function resize(){
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = innerWidth * dpr;
+    H = cv.height = innerHeight * dpr;
+    cv.style.width = innerWidth + 'px';
+    cv.style.height = innerHeight + 'px';
+    const count = Math.min(110, Math.floor(innerWidth / 12));
+    pts = Array.from({ length: count }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      z: Math.random() * 0.7 + 0.3,
+      vx: (Math.random() - 0.5) * 0.16,
+      vy: (Math.random() - 0.5) * 0.16
+    }));
+  }
+
+  function draw(){
+    ctx.clearRect(0, 0, W, H);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      p.x += p.vx * dpr; p.y += p.vy * dpr;
+      if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+      if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.z * 1.15 * dpr, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.z > 0.72 ? '165,243,252' : '190,200,235'},${p.z * 0.55})`;
+      ctx.fill();
+
+      for (let j = i + 1; j < pts.length; j++) {
+        const q = pts[j];
+        const dx = p.x - q.x, dy = p.y - q.y;
+        const d2 = dx * dx + dy * dy;
+        const max = (128 * dpr) ** 2;
+        if (d2 < max) {
+          const a = (1 - d2 / max) * 0.13;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+          ctx.strokeStyle = `rgba(34,211,238,${a})`;
+          ctx.lineWidth = dpr * 0.6;
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+
+  resize();
+  draw();
+  let rt;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 200); });
+})();
+
+/* --- 文章渲染 --- */
+const listEl = $('#postList');
+const filtersEl = $('#filters');
+const tags = ['全部', ...new Set(POSTS.map(p => p.tag))];
+let activeTag = '全部';
+
+function cardHTML(p, idx){
+  return `
+    <article class="post reveal" data-id="${p.id}" tabindex="0" role="button" aria-label="阅读：${p.title}">
+      <div class="post-num">${String(idx + 1).padStart(2, '0')}</div>
+      <div class="post-body">
+        <div class="post-meta">
+          <span class="tag">${p.tag}</span>
+          <span class="date">${p.date}</span>
+          <span class="date">· ${p.read}</span>
+        </div>
+        <h3 class="post-title">${p.title}</h3>
+        <p class="post-excerpt">${p.excerpt}</p>
+      </div>
+      <div class="arrow">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </div>
+    </article>`;
+}
+
+function render(){
+  listEl.innerHTML = POSTS.map(cardHTML).join('');
+  applyFilter();
+  observePosts();
+  bindPosts();
+}
+
+function applyFilter(){
+  let shown = 0;
+  $$('.post', listEl).forEach(card => {
+    const p = POSTS.find(x => x.id === +card.dataset.id);
+    const ok = activeTag === '全部' || p.tag === activeTag;
+    card.classList.toggle('hide', !ok);
+    if (ok) shown++;
+  });
+  $('#empty').style.display = shown ? 'none' : 'block';
+}
+
+filtersEl.innerHTML = tags
+  .map(t => `<button class="chip${t === '全部' ? ' active' : ''}" data-tag="${t}">${t}</button>`)
+  .join('');
+
+filtersEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  activeTag = btn.dataset.tag;
+  $$('.chip', filtersEl).forEach(b => b.classList.toggle('active', b === btn));
+  applyFilter();
+});
+
+/* --- 入场动画 --- */
+const ioReveal = new IntersectionObserver((es) => {
+  es.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add('in'); ioReveal.unobserve(e.target); }
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+
+$$('.reveal').forEach((el, i) => {
+  el.style.transitionDelay = (i * 70) + 'ms';
+  ioReveal.observe(el);
+});
+
+function observePosts(){
+  $$('.post', listEl).forEach(el => ioReveal.observe(el));
+}
+
+/* --- 卡片鼠标光斑 --- */
+function bindPosts(){
+  $$('.post', listEl).forEach(card => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+    card.addEventListener('click', () => openReader(+card.dataset.id));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openReader(+card.dataset.id); }
+    });
+  });
+}
+
+/* --- 阅读器 --- */
+const reader = $('#reader');
+const readerBody = $('#readerBody');
+let lastFocus = null;
+
+function openReader(id){
+  const p = POSTS.find(x => x.id === id);
+  if (!p) return;
+  lastFocus = document.activeElement;
+  readerBody.innerHTML = `
+    <h1>${p.title}</h1>
+    <div class="reader-meta">
+      <span class="tag">${p.tag}</span>
+      <span class="date">${p.date}</span>
+      <span class="date">· ${p.read}</span>
+      <span class="date">· ${CONFIG.author}</span>
+    </div>
+    <div class="prose">${p.body}</div>`;
+  reader.classList.add('open');
+  reader.querySelector('.reader-panel').scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+  $('#closeReader').focus();
+  history.replaceState(null, '', '#post-' + id);
+}
+
+function closeReader(){
+  reader.classList.remove('open');
+  document.body.style.overflow = '';
+  if (location.hash.startsWith('#post-')) {
+    history.replaceState(null, '', location.pathname + '#posts');
+  }
+  if (lastFocus) lastFocus.focus();
+}
+
+$('#closeReader').addEventListener('click', closeReader);
+reader.addEventListener('click', (e) => { if (e.target === reader) closeReader(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && reader.classList.contains('open')) closeReader();
+});
+
+/* --- 初始化 --- */
+render();
+
+/* 支持直接分享 #post-1 这种链接 */
+if (location.hash.startsWith('#post-')) {
+  const id = +location.hash.replace('#post-', '');
+  if (POSTS.some(p => p.id === id)) setTimeout(() => openReader(id), 260);
+}
+</script>
+</body>
+</html>
